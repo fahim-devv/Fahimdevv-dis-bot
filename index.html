@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FAHIMDEVV Bot Studio — Live Control Panel</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: #131a26;
+      --panel-2: #192232;
+      --text: #e6edf7;
+      --muted: #93a4bc;
+      --accent: #3b82f6;
+      --accent-2: #22c55e;
+      --danger: #ef4444;
+      --border: #253247;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 20px;
+    }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 20px;
+      margin-bottom: 18px;
+    }
+
+    .title {
+      font-size: 1.25rem;
+      font-weight: 700;
+    }
+
+    .sub {
+      color: var(--muted);
+      font-size: 0.88rem;
+      margin-top: 2px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--danger);
+    }
+
+    .dot.online {
+      background: var(--accent-2);
+    }
+
+    .auth-box {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin-bottom: 18px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    input, button {
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      padding: 10px 12px;
+      font-size: 0.92rem;
+    }
+
+    input {
+      background: var(--panel-2);
+      color: var(--text);
+      flex: 1;
+      min-width: 220px;
+    }
+
+    button {
+      background: var(--accent);
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+      border: none;
+    }
+
+    button.secondary {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    button.danger {
+      background: var(--danger);
+    }
+
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+
+    .card h2 {
+      font-size: 1rem;
+      margin-bottom: 12px;
+    }
+
+    .stat-label {
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+
+    .stat-value {
+      font-size: 1.35rem;
+      font-weight: 700;
+      margin-top: 4px;
+    }
+
+    .controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 320px;
+      overflow-y: auto;
+    }
+
+    .item {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.88rem;
+    }
+
+    .msg {
+      margin-top: 8px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <div class="title">FAHIMDEVV Bot Studio</div>
+        <div class="sub">Live Discord Bot Control, Moderation, Jail/Appeal &amp; Custom Commands</div>
+      </div>
+      <div class="badge">
+        <span id="statusDot" class="dot"></span>
+        <span id="statusText">Checking...</span>
+      </div>
+    </header>
+
+    <div class="auth-box">
+      <input id="passcodeInput" type="password" placeholder="Enter OWNER_PASSCODE to unlock write controls" />
+      <button id="unlockBtn">Unlock Controls</button>
+      <button id="lockBtn" class="secondary">Lock</button>
+      <span id="authStatus" class="sub">Locked (Read-only mode)</span>
+    </div>
+
+    <div class="grid-4">
+      <div class="card">
+        <div class="stat-label">Bot Tag</div>
+        <div id="botTag" class="stat-value">-</div>
+      </div>
+      <div class="card">
+        <div class="stat-label">Connected Servers</div>
+        <div id="guildCount" class="stat-value">0</div>
+      </div>
+      <div class="card">
+        <div class="stat-label">Uptime</div>
+        <div id="uptime" class="stat-value">0s</div>
+      </div>
+      <div class="card">
+        <div class="stat-label">Current Year</div>
+        <div id="currentYear" class="stat-value">-</div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h2>Service Controls</h2>
+        <div class="controls-row">
+          <button id="toggleBotBtn" class="secondary">Toggle Bot Active</button>
+          <button id="toggleAiBtn" class="secondary">Toggle AI</button>
+        </div>
+        <div class="controls-row">
+          <input id="jailRoleInput" type="text" placeholder="Jail Role Name (e.g. Jailed)" />
+          <button id="saveJailRoleBtn">Save Jail Config</button>
+        </div>
+        <div id="serviceMsg" class="msg"></div>
+      </div>
+
+      <div class="card">
+        <h2>Custom Commands</h2>
+        <div class="controls-row">
+          <input id="cmdNameInput" type="text" placeholder="Command name (e.g. info)" />
+          <input id="cmdRespInput" type="text" placeholder="Bot reply text" />
+          <button id="addCmdBtn">Add / Update</button>
+        </div>
+        <div id="cmdList" class="list"></div>
+        <div id="cmdMsg" class="msg"></div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h2>Active Servers</h2>
+        <div id="guildList" class="list"></div>
+      </div>
+
+      <div class="card">
+        <h2>Recent Moderation &amp; Bot Cases</h2>
+        <div id="caseList" class="list"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let ownerPasscode = sessionStorage.getItem('ownerPasscode') || '';
+    let latestState = null;
+
+    const passcodeInput = document.getElementById('passcodeInput');
+    const authStatus = document.getElementById('authStatus');
+
+    function updateAuthUI() {
+      if (ownerPasscode) {
+        authStatus.textContent = 'Unlocked (Owner controls active)';
+        authStatus.style.color = '#22c55e';
+      } else {
+        authStatus.textContent = 'Locked (Read-only mode)';
+        authStatus.style.color = '#93a4bc';
+      }
+    }
+
+    document.getElementById('unlockBtn').addEventListener('click', async () => {
+      const code = passcodeInput.value.trim();
+      if (!code) return;
+      const res = await fetch('/api/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode: code })
+      });
+      if (res.ok) {
+        ownerPasscode = code;
+        sessionStorage.setItem('ownerPasscode', code);
+        passcodeInput.value = '';
+        updateAuthUI();
+      } else {
+        alert('Invalid passcode.');
+      }
+    });
+
+    document.getElementById('lockBtn').addEventListener('click', () => {
+      ownerPasscode = '';
+      sessionStorage.removeItem('ownerPasscode');
+      updateAuthUI();
+    });
+
+    function formatUptime(sec) {
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      return `${h}h ${m}m ${s}s`;
+    }
+
+    function render(data) {
+      latestState = data;
+      const dot = document.getElementById('statusDot');
+      const statusText = document.getElementById('statusText');
+      dot.className = data.online ? 'dot online' : 'dot';
+      statusText.textContent = data.online
+        ? `Online (${data.botEnabled ? 'Active' : 'Paused'})`
+        : 'Connecting...';
+
+      document.getElementById('botTag').textContent = data.botTag;
+      document.getElementById('guildCount').textContent = data.guildCount;
+      document.getElementById('uptime').textContent = formatUptime(data.uptimeSeconds);
+      document.getElementById('currentYear').textContent = data.currentYear;
+      document.getElementById('jailRoleInput').value = data.jailRoleName || 'Jailed';
+
+      document.getElementById('toggleBotBtn').textContent =
+        `Bot: ${data.botEnabled ? 'ON' : 'OFF'}`;
+
+      const toggleAiBtn = document.getElementById('toggleAiBtn');
+      if (typeof data.aiEnabled === 'boolean') {
+        toggleAiBtn.style.display = '';
+        toggleAiBtn.textContent = `Gemini AI: ${data.aiEnabled ? 'ON' : 'OFF'}`;
+      } else {
+        toggleAiBtn.style.display = 'none';
+      }
+
+      const cmdList = document.getElementById('cmdList');
+      cmdList.innerHTML = '';
+      const entries = Object.entries(data.customCommands || {});
+      if (!entries.length) {
+        cmdList.innerHTML = '<div class="item">No custom commands configured.</div>';
+      } else {
+        for (const [name, cfg] of entries) {
+          const row = document.createElement('div');
+          row.className = 'item';
+          row.innerHTML = `
+            <div>
+              <strong>!${name}</strong>
+              <div class="sub">${cfg.response}</div>
+            </div>
+            <button class="danger" onclick="deleteCmd('${name}')">Delete</button>
+          `;
+          cmdList.appendChild(row);
+        }
+      }
+
+      const guildList = document.getElementById('guildList');
+      guildList.innerHTML = '';
+      if (!data.guilds || !data.guilds.length) {
+        guildList.innerHTML = '<div class="item">No servers connected yet.</div>';
+      } else {
+        for (const g of data.guilds) {
+          const row = document.createElement('div');
+          row.className = 'item';
+          row.innerHTML = `<strong>${g.name}</strong><span>${g.memberCount} members</span>`;
+          guildList.appendChild(row);
+        }
+      }
+
+      const caseList = document.getElementById('caseList');
+      caseList.innerHTML = '';
+      if (!data.cases || !data.cases.length) {
+        caseList.innerHTML = '<div class="item">No cases recorded yet.</div>';
+      } else {
+        for (const c of data.cases) {
+          const row = document.createElement('div');
+          row.className = 'item';
+          row.innerHTML = `
+            <div>
+              <strong>${c.id} • ${c.type}</strong>
+              <div class="sub">${c.target} — ${c.reason}</div>
+            </div>
+            <span class="sub">${new Date(c.timestamp).toLocaleTimeString()}</span>
+          `;
+          caseList.appendChild(row);
+        }
+      }
+    }
+
+    async function refreshStatus() {
+      try {
+        const res = await fetch('/api/status');
+        if (res.ok) {
+          const data = await res.json();
+          render(data);
+        }
+      } catch (err) {
+        console.error('Status fetch failed:', err);
+      }
+    }
+
+    async function postSettings(payload, msgElId) {
+      if (!ownerPasscode) {
+        alert('Unlock owner controls first.');
+        return;
+      }
+      const res = await fetch('/api/settings', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-owner-passcode': ownerPasscode
+        },
+        body: JSON.stringify(payload)
+      });
+      const out = await res.json();
+      document.getElementById(msgElId).textContent = res.ok
+        ? 'Settings updated.'
+        : (out.error || 'Failed to update settings.');
+      refreshStatus();
+    }
+
+    document.getElementById('toggleBotBtn').addEventListener('click', () => {
+      if (!latestState) return;
+      postSettings({ botEnabled: !latestState.botEnabled }, 'serviceMsg');
+    });
+
+    document.getElementById('toggleAiBtn').addEventListener('click', () => {
+      if (!latestState || typeof latestState.aiEnabled !== 'boolean') return;
+      postSettings({ aiEnabled: !latestState.aiEnabled }, 'serviceMsg');
+    });
+
+    document.getElementById('saveJailRoleBtn').addEventListener('click', () => {
+      const jailRoleName = document.getElementById('jailRoleInput').value.trim();
+      postSettings({ jailRoleName }, 'serviceMsg');
+    });
+
+    document.getElementById('addCmdBtn').addEventListener('click', async () => {
+      if (!ownerPasscode) {
+        alert('Unlock owner controls first.');
+        return;
+      }
+      const name = document.getElementById('cmdNameInput').value.trim();
+      const response = document.getElementById('cmdRespInput').value.trim();
+      const res = await fetch('/api/commands', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-owner-passcode': ownerPasscode
+        },
+        body: JSON.stringify({ name, response, adminOnly: false })
+      });
+      const out = await res.json();
+      document.getElementById('cmdMsg').textContent = res.ok
+        ? `Saved !${name.toLowerCase().replace(/^!/, '')}`
+        : (out.error || 'Failed to save command.');
+      if (res.ok) {
+        document.getElementById('cmdNameInput').value = '';
+        document.getElementById('cmdRespInput').value = '';
+      }
+      refreshStatus();
+    });
+
+    window.deleteCmd = async function (name) {
+      if (!ownerPasscode) {
+        alert('Unlock owner controls first.');
+        return;
+      }
+      const res = await fetch(`/api/commands/${encodeURIComponent(name)}`, {
+        method: 'DELETE',
+        headers: { 'x-owner-passcode': ownerPasscode }
+      });
+      if (res.ok) {
+        refreshStatus();
+      }
+    };
+
+    updateAuthUI();
+    refreshStatus();
+    setInterval(refreshStatus, 5000);
+  </script>
+</body>
+</html>
