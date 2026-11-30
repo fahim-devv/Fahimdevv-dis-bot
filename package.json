@@ -1,6 +1,7 @@
 {
-  "name": "fahimdevv-discord-studio",
-  "version": "1.0.0",
+  "name": "fahimdevv-discord-bot",
+  "version": "2.0.0",
+  "description": "Discord bot with moderation, custom jail + private appeal tickets, custom commands, case logging, and live control panel",
   "type": "module",
   "main": "index.js",
   "scripts": {
