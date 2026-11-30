@@ -17,76 +17,106 @@ import 'dotenv/config';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = process.env.PORT || 3000;
-const DISCORD_TOKEN =
-  process.env.DISCORD_TOKEN ||
-  'MTU3MTExOTM4NjQyNzc4NTI1Ng.GyiEjE.2-epKYJrjrQy7LFeH4QcRVnZheHIKzggWxAPTQ';
-const OWNER_PASSCODE = process.env.OWNER_PASSCODE || 'FAHIMDEV-ADMIN';
-const PREFIX = process.env.BOT_PREFIX || '!';
+const PORT = Number(process.env.PORT) || 3000;
+const DISCORD_TOKEN = (process.env.DISCORD_TOKEN || '').trim();
+const OWNER_PASSCODE = (process.env.OWNER_PASSCODE || 'FAHIMDEV-ADMIN').trim();
+const PREFIX = (process.env.BOT_PREFIX || '!').trim() || '!';
 
 const DATA_FILE = path.join(__dirname, 'bot-data.json');
 
-const defaultData = {
+const DEFAULT_DATA = {
   botEnabled: true,
   jailRoleName: 'Jailed',
   appealCategoryName: 'Jail Appeals',
   customCommands: {
     ping: {
-      response: 'Pong! Bot systems are online and operational.',
+      response: 'Pong! Bot systems are online and running.',
       adminOnly: false
     },
     rules: {
-      response: 'Follow server guidelines, avoid spam, and respect all members.',
+      response: 'Follow all server rules, avoid spam, and treat everyone with respect.',
       adminOnly: false
     }
   },
   cases: []
 };
 
-function loadData() {
+function createInitialData() {
+  return {
+    botEnabled: DEFAULT_DATA.botEnabled,
+    jailRoleName: DEFAULT_DATA.jailRoleName,
+    appealCategoryName: DEFAULT_DATA.appealCategoryName,
+    customCommands: { ...DEFAULT_DATA.customCommands },
+    cases: []
+  };
+}
+
+function loadState() {
   try {
     if (!fs.existsSync(DATA_FILE)) {
-      fs.writeFileSync(DATA_FILE, JSON.stringify(defaultData, null, 2));
-      return structuredClone(defaultData);
+      const initial = createInitialData();
+      fs.writeFileSync(DATA_FILE, JSON.stringify(initial, null, 2), 'utf8');
+      return initial;
     }
-    const raw = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+
+    const rawText = fs.readFileSync(DATA_FILE, 'utf8');
+    const parsed = JSON.parse(rawText);
+
     return {
-      ...structuredClone(defaultData),
-      ...raw,
+      botEnabled:
+        typeof parsed.botEnabled === 'boolean'
+          ? parsed.botEnabled
+          : DEFAULT_DATA.botEnabled,
+      jailRoleName:
+        typeof parsed.jailRoleName === 'string' && parsed.jailRoleName.trim()
+          ? parsed.jailRoleName.trim()
+          : DEFAULT_DATA.jailRoleName,
+      appealCategoryName:
+        typeof parsed.appealCategoryName === 'string' &&
+        parsed.appealCategoryName.trim()
+          ? parsed.appealCategoryName.trim()
+          : DEFAULT_DATA.appealCategoryName,
       customCommands: {
-        ...defaultData.customCommands,
-        ...(raw.customCommands || {})
+        ...DEFAULT_DATA.customCommands,
+        ...(parsed.customCommands && typeof parsed.customCommands === 'object'
+          ? parsed.customCommands
+          : {})
       },
-      cases: Array.isArray(raw.cases) ? raw.cases : []
+      cases: Array.isArray(parsed.cases) ? parsed.cases : []
     };
-  } catch (err) {
-    console.error('Failed to load bot-data.json:', err);
-    return structuredClone(defaultData);
+  } catch (error) {
+    console.error('Error loading bot-data.json:', error);
+    return createInitialData();
   }
 }
 
-function saveData() {
+function saveState() {
   try {
-    fs.writeFileSync(DATA_FILE, JSON.stringify(state, null, 2));
-  } catch (err) {
-    console.error('Failed to save bot-data.json:', err);
+    fs.writeFileSync(DATA_FILE, JSON.stringify(state, null, 2), 'utf8');
+  } catch (error) {
+    console.error('Error saving bot-data.json:', error);
   }
 }
 
-const state = loadData();
+const state = loadState();
 
-function recordCase(entry) {
-  const caseRecord = {
+function logCase({ type, guild, moderator, target, reason }) {
+  const entry = {
     id: `CASE-${Date.now().toString().slice(-6)}`,
     timestamp: new Date().toISOString(),
-    ...entry
+    type: type || 'INFO',
+    guild: guild || 'System',
+    moderator: moderator || 'System',
+    target: target || 'N/A',
+    reason: reason || 'No reason provided'
   };
-  state.cases.unshift(caseRecord);
-  if (state.cases.length > 200) {
-    state.cases = state.cases.slice(0, 200);
+
+  state.cases.unshift(entry);
+  if (state.cases.length > 250) {
+    state.cases = state.cases.slice(0, 250);
   }
-  saveData();
-  return caseRecord;
+  saveState();
+  return entry;
 }
 
 const client = new Client({
@@ -98,16 +128,16 @@ const client = new Client({
   ]
 });
 
-async function getOrCreateJailRole(guild) {
-  let jailRole = guild.roles.cache.find(
+async function ensureJailRole(guild) {
+  let role = guild.roles.cache.find(
     (r) => r.name.toLowerCase() === state.jailRoleName.toLowerCase()
   );
 
-  if (!jailRole) {
-    jailRole = await guild.roles.create({
+  if (!role) {
+    role = await guild.roles.create({
       name: state.jailRoleName,
       color: '#DC2626',
-      reason: 'Created automatically for Jail moderation system'
+      reason: 'Automatic custom Jail role created by bot'
     });
   }
 
@@ -118,20 +148,20 @@ async function getOrCreateJailRole(guild) {
       channel.type === ChannelType.GuildForum
     ) {
       try {
-        await channel.permissionOverwrites.edit(jailRole, {
+        await channel.permissionOverwrites.edit(role, {
           ViewChannel: false,
           SendMessages: false
         });
       } catch {
-        // Skip channels where permissions cannot be edited
+        // Skip channels where permissions cannot be modified
       }
     }
   }
 
-  return jailRole;
+  return role;
 }
 
-async function createAppealTicketChannel(guild, targetMember, reason, caseId) {
+async function openAppealTicket(guild, member, reason, caseId) {
   let category = guild.channels.cache.find(
     (c) =>
       c.type === ChannelType.GuildCategory &&
@@ -145,14 +175,14 @@ async function createAppealTicketChannel(guild, targetMember, reason, caseId) {
     });
   }
 
-  const safeUsername =
-    targetMember.user.username
+  const cleanName =
+    member.user.username
       .toLowerCase()
       .replace(/[^a-z0-9-_]/g, '')
-      .slice(0, 16) || 'user';
+      .slice(0, 14) || 'member';
 
   const ticketChannel = await guild.channels.create({
-    name: `appeal-${safeUsername}-${caseId.slice(-4).toLowerCase()}`,
+    name: `appeal-${cleanName}-${caseId.slice(-4).toLowerCase()}`,
     type: ChannelType.GuildText,
     parent: category.id,
     permissionOverwrites: [
@@ -161,7 +191,7 @@ async function createAppealTicketChannel(guild, targetMember, reason, caseId) {
         deny: [PermissionsBitField.Flags.ViewChannel]
       },
       {
-        id: targetMember.id,
+        id: member.id,
         allow: [
           PermissionsBitField.Flags.ViewChannel,
           PermissionsBitField.Flags.SendMessages,
@@ -183,86 +213,100 @@ async function createAppealTicketChannel(guild, targetMember, reason, caseId) {
     .setTitle('Jail Appeal Ticket')
     .setColor('#EF4444')
     .addFields(
-      { name: 'User', value: `${targetMember.user.tag} (${targetMember.id})`, inline: false },
+      { name: 'Member', value: `${member.user.tag} (${member.id})`, inline: false },
       { name: 'Case ID', value: caseId, inline: true },
       { name: 'Reason', value: reason, inline: false }
     )
     .setTimestamp();
 
-  const row = new ActionRowBuilder().addComponents(
+  const buttons = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
-      .setCustomId(`unjail_approve_${targetMember.id}`)
-      .setLabel('Approve Unjail')
+      .setCustomId(`appeal_approve_${member.id}`)
+      .setLabel('Approve Appeal')
       .setStyle(ButtonStyle.Success),
     new ButtonBuilder()
-      .setCustomId(`unjail_deny_${targetMember.id}`)
-      .setLabel('Keep Jailed')
+      .setCustomId(`appeal_reject_${member.id}`)
+      .setLabel('Reject Appeal')
       .setStyle(ButtonStyle.Danger)
   );
 
   await ticketChannel.send({
-    content: `<@${targetMember.id}> — This is your private appeal channel. Explain your case to the moderators here.`,
+    content: `<@${member.id}> — Only you and authorized staff can access this appeal ticket. Submit your appeal here.`,
     embeds: [embed],
-    components: [row]
+    components: [buttons]
   });
 
   return ticketChannel;
 }
 
 client.once('ready', () => {
-  console.log(`Discord bot logged in as ${client.user.tag}`);
+  console.log(`Bot online as ${client.user.tag}`);
+  logCase({
+    type: 'BOT_ONLINE',
+    guild: 'System',
+    moderator: 'System',
+    target: client.user.tag,
+    reason: 'Discord gateway connected'
+  });
 });
 
 client.on('interactionCreate', async (interaction) => {
   if (!interaction.isButton()) return;
 
-  if (
-    interaction.customId.startsWith('unjail_approve_') ||
-    interaction.customId.startsWith('unjail_deny_')
-  ) {
-    const isApprove = interaction.customId.startsWith('unjail_approve_');
-    const targetId = interaction.customId.split('_').pop();
+  const isApprove = interaction.customId.startsWith('appeal_approve_');
+  const isReject = interaction.customId.startsWith('appeal_reject_');
 
-    if (!interaction.memberPermissions?.has(PermissionsBitField.Flags.ModerateMembers)) {
-      return interaction.reply({
-        content: 'Only moderators with Moderate Members permission can decide appeals.',
-        ephemeral: true
-      });
+  if (!isApprove && !isReject) return;
+
+  const targetUserId = interaction.customId.split('_').pop();
+
+  if (!interaction.memberPermissions?.has(PermissionsBitField.Flags.ModerateMembers)) {
+    return interaction.reply({
+      content: 'You need Moderate Members permission to handle appeal tickets.',
+      ephemeral: true
+    });
+  }
+
+  const targetMember = await interaction.guild.members
+    .fetch(targetUserId)
+    .catch(() => null);
+  const jailRole = interaction.guild.roles.cache.find(
+    (r) => r.name.toLowerCase() === state.jailRoleName.toLowerCase()
+  );
+
+  if (isApprove) {
+    if (targetMember && jailRole && targetMember.roles.cache.has(jailRole.id)) {
+      await targetMember.roles.remove(
+        jailRole,
+        `Appeal approved by ${interaction.user.tag}`
+      );
     }
 
-    const member = await interaction.guild.members.fetch(targetId).catch(() => null);
-    const jailRole = interaction.guild.roles.cache.find(
-      (r) => r.name.toLowerCase() === state.jailRoleName.toLowerCase()
-    );
+    logCase({
+      type: 'UNJAIL',
+      guild: interaction.guild.name,
+      moderator: interaction.user.tag,
+      target: targetMember ? `${targetMember.user.tag} (${targetMember.id})` : targetUserId,
+      reason: 'Appeal approved'
+    });
 
-    if (isApprove) {
-      if (member && jailRole && member.roles.cache.has(jailRole.id)) {
-        await member.roles.remove(jailRole, `Appeal approved by ${interaction.user.tag}`);
-      }
-      recordCase({
-        type: 'UNJAIL',
-        guild: interaction.guild.name,
-        moderator: interaction.user.tag,
-        target: member ? member.user.tag : targetId,
-        reason: 'Appeal approved via ticket button'
-      });
-      await interaction.update({
-        content: `Appeal approved by ${interaction.user.tag}. Jail role removed.`,
-        components: []
-      });
-    } else {
-      recordCase({
-        type: 'APPEAL_DENIED',
-        guild: interaction.guild.name,
-        moderator: interaction.user.tag,
-        target: member ? member.user.tag : targetId,
-        reason: 'Appeal denied via ticket button'
-      });
-      await interaction.update({
-        content: `Appeal reviewed by ${interaction.user.tag}. User remains in jail.`,
-        components: []
-      });
-    }
+    await interaction.update({
+      content: `Appeal approved by ${interaction.user.tag}. Jail role removed.`,
+      components: []
+    });
+  } else {
+    logCase({
+      type: 'APPEAL_REJECTED',
+      guild: interaction.guild.name,
+      moderator: interaction.user.tag,
+      target: targetMember ? `${targetMember.user.tag} (${targetMember.id})` : targetUserId,
+      reason: 'Appeal rejected'
+    });
+
+    await interaction.update({
+      content: `Appeal rejected by ${interaction.user.tag}. Jail role remains active.`,
+      components: []
+    });
   }
 });
 
@@ -271,229 +315,262 @@ client.on('messageCreate', async (message) => {
   if (!state.botEnabled) return;
   if (!message.content.startsWith(PREFIX)) return;
 
-  const args = message.content.slice(PREFIX.length).trim().split(/\s+/);
-  const commandName = (args.shift() || '').toLowerCase();
-  if (!commandName) return;
+  const withoutPrefix = message.content.slice(PREFIX.length).trim();
+  if (!withoutPrefix) return;
 
-  const isMod = message.member?.permissions.has(PermissionsBitField.Flags.ModerateMembers);
-  const isAdmin = message.member?.permissions.has(PermissionsBitField.Flags.Administrator);
+  const parts = withoutPrefix.split(/\s+/);
+  const cmd = (parts.shift() || '').toLowerCase();
 
-  if (commandName === 'help') {
-    const customList =
-      Object.keys(state.customCommands)
-        .map((c) => `${PREFIX}${c}`)
-        .join(', ') || 'None';
+  const hasMod = message.member?.permissions.has(
+    PermissionsBitField.Flags.ModerateMembers
+  );
+  const hasAdmin = message.member?.permissions.has(
+    PermissionsBitField.Flags.Administrator
+  );
+
+  if (cmd === 'help') {
+    const customNames = Object.keys(state.customCommands).map((k) => `${PREFIX}${k}`);
     return message.reply(
       [
-        '**Available Commands:**',
+        '**Bot Commands:**',
         `• \`${PREFIX}kick @user [reason]\` — Kick a member`,
         `• \`${PREFIX}ban @user [reason]\` — Ban a member`,
         `• \`${PREFIX}mute @user <minutes> [reason]\` — Timeout a member`,
-        `• \`${PREFIX}jail @user [reason]\` — Assign Jail role & open private Appeal Ticket`,
+        `• \`${PREFIX}jail @user [reason]\` — Give Jail role and open private appeal ticket`,
         `• \`${PREFIX}unjail @user [reason]\` — Remove Jail role`,
-        `• \`${PREFIX}addcmd <name> <response>\` — Add a custom command (Admin)`,
-        `• \`${PREFIX}delcmd <name>\` — Delete a custom command (Admin)`,
-        `• \`${PREFIX}cases [limit]\` — View recent moderation/bot cases`,
-        `• **Custom Commands:** ${customList}`
+        `• \`${PREFIX}addcmd <name> <reply>\` — Create/update custom command (Admin)`,
+        `• \`${PREFIX}delcmd <name>\` — Delete custom command (Admin)`,
+        `• \`${PREFIX}cases [count]\` — Show recent cases`,
+        `• \`${PREFIX}year\` — Show current year`,
+        `• **Custom Commands:** ${customNames.length ? customNames.join(', ') : 'None'}`
       ].join('\n')
     );
   }
 
-  if (commandName === 'kick') {
-    if (!isMod) return message.reply('You do not have permission to kick members.');
-    const target = message.mentions.members.first();
-    if (!target) return message.reply(`Usage: \`${PREFIX}kick @user [reason]\``);
-    if (!target.kickable) return message.reply('Cannot kick this user (check role hierarchy).');
+  if (cmd === 'year') {
+    return message.reply(`Current year: **${new Date().getFullYear()}**`);
+  }
 
-    const reason = args.slice(1).join(' ') || 'No reason provided';
-    await target.kick(reason);
-    const c = recordCase({
+  if (cmd === 'kick') {
+    if (!hasMod) return message.reply('Missing permission: Moderate Members.');
+    const member = message.mentions.members.first();
+    if (!member) return message.reply(`Usage: \`${PREFIX}kick @user [reason]\``);
+    if (!member.kickable) return message.reply('Cannot kick this member due to role hierarchy.');
+
+    const reason = parts.slice(1).join(' ') || 'No reason provided';
+    await member.kick(reason);
+
+    const record = logCase({
       type: 'KICK',
       guild: message.guild.name,
       moderator: message.author.tag,
-      target: `${target.user.tag} (${target.id})`,
+      target: `${member.user.tag} (${member.id})`,
       reason
     });
-    return message.reply(`Kicked **${target.user.tag}** (${c.id}) — Reason: ${reason}`);
+
+    return message.reply(`Kicked **${member.user.tag}** (${record.id}) — ${reason}`);
   }
 
-  if (commandName === 'ban') {
-    if (!isMod) return message.reply('You do not have permission to ban members.');
-    const target = message.mentions.members.first();
-    if (!target) return message.reply(`Usage: \`${PREFIX}ban @user [reason]\``);
-    if (!target.bannable) return message.reply('Cannot ban this user (check role hierarchy).');
+  if (cmd === 'ban') {
+    if (!hasMod) return message.reply('Missing permission: Moderate Members.');
+    const member = message.mentions.members.first();
+    if (!member) return message.reply(`Usage: \`${PREFIX}ban @user [reason]\``);
+    if (!member.bannable) return message.reply('Cannot ban this member due to role hierarchy.');
 
-    const reason = args.slice(1).join(' ') || 'No reason provided';
-    await target.ban({ reason });
-    const c = recordCase({
+    const reason = parts.slice(1).join(' ') || 'No reason provided';
+    await member.ban({ reason });
+
+    const record = logCase({
       type: 'BAN',
       guild: message.guild.name,
       moderator: message.author.tag,
-      target: `${target.user.tag} (${target.id})`,
+      target: `${member.user.tag} (${member.id})`,
       reason
     });
-    return message.reply(`Banned **${target.user.tag}** (${c.id}) — Reason: ${reason}`);
+
+    return message.reply(`Banned **${member.user.tag}** (${record.id}) — ${reason}`);
   }
 
-  if (commandName === 'mute') {
-    if (!isMod) return message.reply('You do not have permission to mute members.');
-    const target = message.mentions.members.first();
-    const minutes = parseInt(args[1], 10);
-    if (!target || Number.isNaN(minutes) || minutes <= 0) {
+  if (cmd === 'mute') {
+    if (!hasMod) return message.reply('Missing permission: Moderate Members.');
+    const member = message.mentions.members.first();
+    const minutes = Number.parseInt(parts[1], 10);
+
+    if (!member || Number.isNaN(minutes) || minutes <= 0) {
       return message.reply(`Usage: \`${PREFIX}mute @user <minutes> [reason]\``);
     }
-    const reason = args.slice(2).join(' ') || 'Muted by moderator';
-    const durationMs = Math.min(minutes, 40320) * 60 * 1000;
-    await target.timeout(durationMs, reason);
-    const c = recordCase({
+
+    const reason = parts.slice(2).join(' ') || 'Muted by moderator';
+    const ms = Math.min(minutes, 40320) * 60 * 1000;
+    await member.timeout(ms, reason);
+
+    const record = logCase({
       type: 'MUTE',
       guild: message.guild.name,
       moderator: message.author.tag,
-      target: `${target.user.tag} (${target.id})`,
+      target: `${member.user.tag} (${member.id})`,
       reason: `${minutes}m — ${reason}`
     });
-    return message.reply(`Muted **${target.user.tag}** for ${minutes} minute(s) (${c.id}).`);
+
+    return message.reply(`Muted **${member.user.tag}** for ${minutes} minute(s) (${record.id}).`);
   }
 
-  if (commandName === 'jail') {
-    if (!isMod) return message.reply('You do not have permission to jail members.');
-    const target = message.mentions.members.first();
-    if (!target) return message.reply(`Usage: \`${PREFIX}jail @user [reason]\``);
+  if (cmd === 'jail') {
+    if (!hasMod) return message.reply('Missing permission: Moderate Members.');
+    const member = message.mentions.members.first();
+    if (!member) return message.reply(`Usage: \`${PREFIX}jail @user [reason]\``);
 
-    const reason = args.slice(1).join(' ') || 'Placed in jail pending review';
+    const reason = parts.slice(1).join(' ') || 'Jailed by moderator';
+
     try {
-      const jailRole = await getOrCreateJailRole(message.guild);
-      await target.roles.add(jailRole, reason);
+      const jailRole = await ensureJailRole(message.guild);
+      await member.roles.add(jailRole, reason);
 
-      const c = recordCase({
+      const record = logCase({
         type: 'JAIL',
         guild: message.guild.name,
         moderator: message.author.tag,
-        target: `${target.user.tag} (${target.id})`,
+        target: `${member.user.tag} (${member.id})`,
         reason
       });
 
-      const ticketChannel = await createAppealTicketChannel(
-        message.guild,
-        target,
-        reason,
-        c.id
-      );
+      const ticket = await openAppealTicket(message.guild, member, reason, record.id);
 
       return message.reply(
-        `Jailed **${target.user.tag}** (${c.id}). Appeal ticket opened: <#${ticketChannel.id}>`
+        `Jailed **${member.user.tag}** (${record.id}). Private appeal ticket: <#${ticket.id}>`
       );
-    } catch (err) {
-      console.error('Jail error:', err);
-      return message.reply(`Failed to jail user: ${err.message}`);
+    } catch (error) {
+      console.error('Jail error:', error);
+      return message.reply(`Jail failed: ${error.message}`);
     }
   }
 
-  if (commandName === 'unjail') {
-    if (!isMod) return message.reply('You do not have permission to unjail members.');
-    const target = message.mentions.members.first();
-    if (!target) return message.reply(`Usage: \`${PREFIX}unjail @user [reason]\``);
+  if (cmd === 'unjail') {
+    if (!hasMod) return message.reply('Missing permission: Moderate Members.');
+    const member = message.mentions.members.first();
+    if (!member) return message.reply(`Usage: \`${PREFIX}unjail @user [reason]\``);
 
-    const reason = args.slice(1).join(' ') || 'Released from jail';
+    const reason = parts.slice(1).join(' ') || 'Unjailed by moderator';
     const jailRole = message.guild.roles.cache.find(
       (r) => r.name.toLowerCase() === state.jailRoleName.toLowerCase()
     );
-    if (jailRole && target.roles.cache.has(jailRole.id)) {
-      await target.roles.remove(jailRole, reason);
+
+    if (jailRole && member.roles.cache.has(jailRole.id)) {
+      await member.roles.remove(jailRole, reason);
     }
-    const c = recordCase({
+
+    const record = logCase({
       type: 'UNJAIL',
       guild: message.guild.name,
       moderator: message.author.tag,
-      target: `${target.user.tag} (${target.id})`,
+      target: `${member.user.tag} (${member.id})`,
       reason
     });
-    return message.reply(`Released **${target.user.tag}** from jail (${c.id}).`);
+
+    return message.reply(`Unjailed **${member.user.tag}** (${record.id}).`);
   }
 
-  if (commandName === 'addcmd') {
-    if (!isAdmin) return message.reply('Only Administrators can add custom commands.');
-    const cmdName = (args[0] || '').toLowerCase().replace(/^!/, '');
-    const responseText = args.slice(1).join(' ').trim();
-    if (!cmdName || !responseText) {
-      return message.reply(`Usage: \`${PREFIX}addcmd <name> <response>\``);
+  if (cmd === 'addcmd') {
+    if (!hasAdmin) return message.reply('Missing permission: Administrator.');
+    const cmdName = (parts[0] || '').toLowerCase().replace(/^!+/, '');
+    const replyText = parts.slice(1).join(' ').trim();
+
+    if (!cmdName || !replyText) {
+      return message.reply(`Usage: \`${PREFIX}addcmd <name> <reply>\``);
     }
+
     state.customCommands[cmdName] = {
-      response: responseText,
+      response: replyText,
       adminOnly: false
     };
-    saveData();
-    recordCase({
+    saveState();
+
+    logCase({
       type: 'CUSTOM_CMD_ADD',
       guild: message.guild.name,
       moderator: message.author.tag,
       target: `${PREFIX}${cmdName}`,
-      reason: responseText.slice(0, 120)
+      reason: replyText.slice(0, 120)
     });
+
     return message.reply(`Custom command \`${PREFIX}${cmdName}\` saved.`);
   }
 
-  if (commandName === 'delcmd') {
-    if (!isAdmin) return message.reply('Only Administrators can delete custom commands.');
-    const cmdName = (args[0] || '').toLowerCase().replace(/^!/, '');
+  if (cmd === 'delcmd') {
+    if (!hasAdmin) return message.reply('Missing permission: Administrator.');
+    const cmdName = (parts[0] || '').toLowerCase().replace(/^!+/, '');
+
     if (!cmdName || !state.customCommands[cmdName]) {
       return message.reply('Custom command not found.');
     }
+
     delete state.customCommands[cmdName];
-    saveData();
-    recordCase({
+    saveState();
+
+    logCase({
       type: 'CUSTOM_CMD_DEL',
       guild: message.guild.name,
       moderator: message.author.tag,
       target: `${PREFIX}${cmdName}`,
       reason: 'Deleted custom command'
     });
-    return message.reply(`Custom command \`${PREFIX}${cmdName}\` deleted.`);
+
+    return message.reply(`Custom command \`${PREFIX}${cmdName}\` removed.`);
   }
 
-  if (commandName === 'cases') {
-    const count = Math.min(Math.max(parseInt(args[0], 10) || 5, 1), 15);
-    const list = state.cases.slice(0, count);
-    if (!list.length) return message.reply('No cases recorded yet.');
-    const lines = list.map(
-      (item) => `• **${item.id}** [${item.type}] — ${item.target} (${item.reason})`
+  if (cmd === 'cases') {
+    const limit = Math.min(Math.max(Number.parseInt(parts[0], 10) || 5, 1), 15);
+    const recent = state.cases.slice(0, limit);
+    if (!recent.length) return message.reply('No cases logged yet.');
+
+    const lines = recent.map(
+      (c) => `• **${c.id}** [${c.type}] — ${c.target} (${c.reason})`
     );
     return message.reply(`**Recent Cases:**\n${lines.join('\n')}`);
   }
 
-  const customCmd = state.customCommands[commandName];
-  if (customCmd) {
-    if (customCmd.adminOnly && !isAdmin) {
-      return message.reply('This custom command is restricted to administrators.');
+  const customCommand = state.customCommands[cmd];
+  if (customCommand) {
+    if (customCommand.adminOnly && !hasAdmin) {
+      return message.reply('This command is restricted to administrators.');
     }
-    return message.reply(customCmd.response);
+    return message.reply(customCommand.response);
   }
 });
 
+// Express Server & Control API
 const app = express();
 app.use(express.json());
 app.use(express.static(__dirname));
 
-function requireOwnerAuth(req, res, next) {
-  const token = req.headers['x-owner-passcode'] || req.body?.passcode;
-  if (!token || token !== OWNER_PASSCODE) {
-    return res.status(401).json({ error: 'Unauthorized: Invalid owner passcode.' });
+function verifyOwner(req, res, next) {
+  const provided =
+    req.headers['x-owner-passcode'] || req.body?.passcode || req.query?.passcode;
+  if (!provided || String(provided).trim() !== OWNER_PASSCODE) {
+    return res.status(401).json({ authenticated: false, error: 'Invalid passcode.' });
   }
-  next();
+  return next();
 }
 
+app.post('/api/auth', (req, res) => {
+  const provided = String(req.body?.passcode || '').trim();
+  if (provided && provided === OWNER_PASSCODE) {
+    return res.json({ authenticated: true });
+  }
+  return res.status(401).json({ authenticated: false, error: 'Invalid passcode.' });
+});
+
 app.get('/api/status', (req, res) => {
-  const guilds = client.guilds.cache.map((g) => ({
-    id: g.id,
-    name: g.name,
-    memberCount: g.memberCount || 0
+  const guilds = client.guilds.cache.map((guild) => ({
+    id: guild.id,
+    name: guild.name,
+    memberCount: guild.memberCount || 0
   }));
 
   res.json({
     online: client.isReady(),
     botTag: client.user ? client.user.tag : 'Connecting...',
     botEnabled: state.botEnabled,
-    hasDiscordToken: Boolean(DISCORD_TOKEN),
     prefix: PREFIX,
     jailRoleName: state.jailRoleName,
     appealCategoryName: state.appealCategoryName,
@@ -507,69 +584,78 @@ app.get('/api/status', (req, res) => {
   });
 });
 
-app.post('/api/auth', (req, res) => {
-  const { passcode } = req.body || {};
-  if (passcode === OWNER_PASSCODE) {
-    return res.json({ authenticated: true });
-  }
-  return res.status(401).json({ authenticated: false, error: 'Invalid passcode.' });
-});
-
-app.post('/api/settings', requireOwnerAuth, (req, res) => {
+app.post('/api/settings', verifyOwner, (req, res) => {
   const { botEnabled, jailRoleName, appealCategoryName } = req.body || {};
-  if (typeof botEnabled === 'boolean') state.botEnabled = botEnabled;
+
+  if (typeof botEnabled === 'boolean') {
+    state.botEnabled = botEnabled;
+  }
   if (typeof jailRoleName === 'string' && jailRoleName.trim()) {
     state.jailRoleName = jailRoleName.trim();
   }
   if (typeof appealCategoryName === 'string' && appealCategoryName.trim()) {
     state.appealCategoryName = appealCategoryName.trim();
   }
-  saveData();
-  recordCase({
+
+  saveState();
+
+  logCase({
     type: 'SETTINGS_UPDATE',
     guild: 'Dashboard',
     moderator: 'Owner',
     target: 'Bot Settings',
-    reason: `botEnabled=${state.botEnabled}`
+    reason: `botEnabled=${state.botEnabled}, jailRole=${state.jailRoleName}`
   });
-  res.json({ ok: true, state });
+
+  res.json({
+    ok: true,
+    botEnabled: state.botEnabled,
+    jailRoleName: state.jailRoleName,
+    appealCategoryName: state.appealCategoryName
+  });
 });
 
-app.post('/api/commands', requireOwnerAuth, (req, res) => {
-  const { name, response, adminOnly } = req.body || {};
-  const cleanName = (name || '').toLowerCase().trim().replace(/^!/, '');
-  if (!cleanName || !response || !String(response).trim()) {
+app.post('/api/commands', verifyOwner, (req, res) => {
+  const rawName = String(req.body?.name || '').trim().toLowerCase().replace(/^!+/, '');
+  const response = String(req.body?.response || '').trim();
+  const adminOnly = Boolean(req.body?.adminOnly);
+
+  if (!rawName || !response) {
     return res.status(400).json({ error: 'Command name and response are required.' });
   }
-  state.customCommands[cleanName] = {
-    response: String(response).trim(),
-    adminOnly: Boolean(adminOnly)
-  };
-  saveData();
-  recordCase({
+
+  state.customCommands[rawName] = { response, adminOnly };
+  saveState();
+
+  logCase({
     type: 'CUSTOM_CMD_ADD',
     guild: 'Dashboard',
     moderator: 'Owner',
-    target: `${PREFIX}${cleanName}`,
-    reason: 'Added from control panel'
+    target: `${PREFIX}${rawName}`,
+    reason: response.slice(0, 120)
   });
+
   res.json({ ok: true, customCommands: state.customCommands });
 });
 
-app.delete('/api/commands/:name', requireOwnerAuth, (req, res) => {
-  const cleanName = (req.params.name || '').toLowerCase().trim();
-  if (!state.customCommands[cleanName]) {
+app.delete('/api/commands/:name', verifyOwner, (req, res) => {
+  const cmdName = String(req.params.name || '').trim().toLowerCase().replace(/^!+/, '');
+
+  if (!cmdName || !state.customCommands[cmdName]) {
     return res.status(404).json({ error: 'Command not found.' });
   }
-  delete state.customCommands[cleanName];
-  saveData();
-  recordCase({
+
+  delete state.customCommands[cmdName];
+  saveState();
+
+  logCase({
     type: 'CUSTOM_CMD_DEL',
     guild: 'Dashboard',
     moderator: 'Owner',
-    target: `${PREFIX}${cleanName}`,
-    reason: 'Deleted from control panel'
+    target: `${PREFIX}${cmdName}`,
+    reason: 'Deleted from dashboard'
   });
+
   res.json({ ok: true, customCommands: state.customCommands });
 });
 
@@ -578,7 +664,13 @@ app.get('/', (req, res) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`Control server running on port ${PORT}`);
+  console.log(`Server running on http://localhost:${PORT}`);
 });
 
-client.login(DISCORD_TOKEN);
+if (!DISCORD_TOKEN) {
+  console.error('DISCORD_TOKEN is missing in environment variables.');
+} else {
+  client.login(DISCORD_TOKEN).catch((err) => {
+    console.error('Discord login failed:', err);
+  });
+}
